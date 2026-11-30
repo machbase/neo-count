@@ -22,19 +22,16 @@ func releaseByID(s *snapshot, id int64) *Release {
 	return nil
 }
 
-func dailyCount(start, end *snapshot, selected *Release, day time.Time) string {
+func dailyCount(start, end *snapshot, selected *Release) string {
 	published, err := time.Parse(time.RFC3339, selected.PublishedAt)
 	if err != nil {
 		return "N/A (invalid publication time)"
 	}
-	if !published.Before(day.AddDate(0, 0, 1)) {
+	if end != nil && published.After(end.EndedAt) {
 		return "—"
 	}
 	if start == nil || end == nil {
 		return "N/A (missing or invalid snapshot)"
-	}
-	if !snapshotInWindow(start) || !snapshotInWindow(end) {
-		return "N/A (late snapshot)"
 	}
 	after := releaseByID(end, selected.ID)
 	if after == nil {
@@ -134,12 +131,9 @@ func printDaily(w io.Writer, dir string, limit, days int, now time.Time) error {
 		return fmt.Errorf("no valid snapshots in %s", path)
 	}
 	boundary := statsDay(latest.StartedAt)
-	fmt.Fprintf(w, "Approximate daily package downloads (KST)\nLatest snapshot: %s to %s KST\n",
+	fmt.Fprintf(w, "Package downloads between consecutive daily snapshots (KST; intervals may differ from 24 hours)\nDate is the first snapshot's date.\nLatest snapshot: %s to %s KST\n",
 		latest.StartedAt.In(statsZone).Format("2006-01-02 15:04"),
 		latest.EndedAt.In(statsZone).Format("2006-01-02 15:04"))
-	if !snapshotInWindow(latest) {
-		fmt.Fprintln(w, "Warning: latest snapshot completed after 00:30 KST")
-	}
 	if !now.Before(boundary.AddDate(0, 0, 1).Add(statsScheduleOffset)) {
 		fmt.Fprintf(w, "Warning: latest snapshot is stale (boundary %s KST)\n", boundary.Format(snapshotTime))
 	}
@@ -211,7 +205,7 @@ func printDaily(w io.Writer, dir string, limit, days int, now time.Time) error {
 	for _, row := range rows {
 		fmt.Fprint(table, row.day.Format(snapshotTime))
 		for _, r := range selected {
-			value := dailyCount(row.start, row.end, r, row.day)
+			value := dailyCount(row.start, row.end, r)
 			if strings.HasPrefix(value, "N/A (") {
 				reasons[strings.TrimSuffix(strings.TrimPrefix(value, "N/A ("), ")")] = true
 			}
@@ -235,6 +229,6 @@ func printDaily(w io.Writer, dir string, limit, days int, now time.Time) error {
 		sort.Strings(ordered)
 		fmt.Fprintf(w, "N/A: %s\n", strings.Join(ordered, "; "))
 	}
-	fmt.Fprintln(w, "— = release not yet published; 0 = no observed increase.")
+	fmt.Fprintln(w, "— = release published after the interval; 0 = no observed increase.")
 	return nil
 }

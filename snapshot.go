@@ -165,7 +165,7 @@ func collectSnapshot(dir string, now func() time.Time, token string) error {
 	if changed {
 		fmt.Printf("Stored snapshot %s (%s to %s)\n", started.In(statsZone).Format(snapshotTime), s.StartedAt.In(statsZone).Format(time.RFC3339), s.EndedAt.In(statsZone).Format(time.RFC3339))
 		if !snapshotInWindow(s) {
-			fmt.Fprintln(os.Stderr, "Warning: snapshot completed after 00:30 KST; daily counts using it will be unavailable")
+			fmt.Fprintln(os.Stderr, "Warning: snapshot completed after 00:30 KST; snapshot intervals may differ from 24 hours")
 		}
 	} else {
 		fmt.Println("A preferred or identical snapshot already exists")
