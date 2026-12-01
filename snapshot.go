@@ -153,6 +153,13 @@ func storeSnapshot(dir string, s *snapshot) (bool, error) {
 
 func collectSnapshot(dir string, now func() time.Time, token string) error {
 	started := now().UTC()
+	path := filepath.Join(dir, "download-stats", "snapshots", started.In(statsZone).Format(snapshotTime)+".json")
+	if _, err := loadSnapshot(path); err == nil {
+		fmt.Printf("Snapshot %s already exists; skipping collection\n", started.In(statsZone).Format(snapshotTime))
+		return nil
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("read existing snapshot %s: %w", path, err)
+	}
 	releases, err := fetchReleases("https://api.github.com", statsOwner, statsRepo, token, true)
 	if err != nil {
 		return err

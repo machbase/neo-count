@@ -359,6 +359,68 @@ func TestCollectionAfterScheduledWindow(t *testing.T) {
 	}
 }
 
+func TestCollectionSkipsExistingSnapshot(t *testing.T) {
+	oldClient := githubClient
+	t.Cleanup(func() { githubClient = oldClient })
+	requests := 0
+	githubClient = &http.Client{Transport: testRoundTripper(func(req *http.Request) (*http.Response, error) {
+		requests++
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(`[]`)), Header: make(http.Header), Request: req}, nil
+	})}
+	for _, first := range []string{"2026-01-02T00:07:00+09:00", "2026-01-02T08:19:00+09:00"} {
+		t.Run(first, func(t *testing.T) {
+			requests = 0
+			dir := t.TempDir()
+			current := testTime(first)
+			now := func() time.Time { return current }
+			if err := collectSnapshot(dir, now, ""); err != nil {
+				t.Fatal(err)
+			}
+			current = testTime("2026-01-02T09:19:00+09:00")
+			if err := collectSnapshot(dir, now, ""); err != nil {
+				t.Fatal(err)
+			}
+			if requests != 1 {
+				t.Fatalf("same-day collection made %d API requests, want 1", requests)
+			}
+			path := filepath.Join(dir, "download-stats", "snapshots", "2026-01-02.json")
+			s, err := loadSnapshot(path)
+			if err != nil || !s.StartedAt.Equal(testTime(first)) {
+				t.Fatalf("first snapshot was not preserved: snapshot=%v err=%v", s, err)
+			}
+			current = testTime("2026-01-03T00:07:00+09:00")
+			if err := collectSnapshot(dir, now, ""); err != nil {
+				t.Fatal(err)
+			}
+			if requests != 2 {
+				t.Fatalf("next-day collection made %d API requests, want 2", requests)
+			}
+		})
+	}
+}
+
+func TestCollectionRejectsInvalidExistingSnapshot(t *testing.T) {
+	oldClient := githubClient
+	t.Cleanup(func() { githubClient = oldClient })
+	requests := 0
+	githubClient = &http.Client{Transport: testRoundTripper(func(req *http.Request) (*http.Response, error) {
+		requests++
+		return nil, fmt.Errorf("unexpected API request")
+	})}
+	dir := t.TempDir()
+	snapshotDir := filepath.Join(dir, "download-stats", "snapshots")
+	if err := os.MkdirAll(snapshotDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(snapshotDir, "2026-01-02.json"), []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := collectSnapshot(dir, func() time.Time { return testTime("2026-01-02T08:19:00+09:00") }, "")
+	if err == nil || !strings.Contains(err.Error(), "read existing snapshot") || requests != 0 {
+		t.Fatalf("invalid snapshot: err=%v, API requests=%d", err, requests)
+	}
+}
+
 func TestCacheDataDir(t *testing.T) {
 	oldClient := githubClient
 	t.Cleanup(func() { githubClient = oldClient })
